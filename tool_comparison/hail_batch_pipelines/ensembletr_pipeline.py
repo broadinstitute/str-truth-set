@@ -66,16 +66,17 @@ def create_ensembletr_steps(bp, *, reference_fasta, eh_json_paths, hipstr_vcf_pa
     num_callers = 3 if gangstr_vcf_paths else 2
 
     # step1: reconstruct the EH VCF, normalize the HipSTR/GangSTR VCFs, run EnsembleTR, convert the consensus to json.
-    # cpu=1/standard right-sizes this (measured via /usr/bin/time --verbose below: EnsembleTR itself is
-    # single-threaded, ~10min wall/user time, peak RSS ~125MB on the 1-sample HG002 31x test run) instead of the
-    # 2/highmem (13GB) it was over-provisioned with before that measurement existed.
+    # EnsembleTR itself is single-threaded and small (~10min wall/user time, peak RSS ~125MB on the 1-sample HG002 31x
+    # test run), but converting the EH json to a vcf loads the whole json: since the EHv5-bw2-optimized runs write
+    # ConsensusSequences (2026-08), the HG002 illumina jsons are ~85MB gzipped, and that conversion was killed for
+    # running out of memory at cpu=1/standard (3.75GB). So cpu=2/highmem (13GB).
     s1 = bp.new_step(
         f"Run EnsembleTR ({num_callers} callers) on {sample_id}",
         arg_suffix="run-ensembletr-step",
         step_number=1,
         image=DOCKER_IMAGE,
-        cpu=1,
-        memory="standard",
+        cpu=2,
+        memory="highmem",
         storage="20Gi",
         localize_by=Localize.GSUTIL_COPY,
         output_dir=output_dir)
