@@ -35,9 +35,8 @@ sns.set_context(font_scale=1.1, rc={
     "svg.fonttype": "none",  # add text as text rather than curves
 })
 
-# Tools scored by this benchmark. Must match run_tools/run_genotyping_tools.py's SEQUENCE_ACCURACY_TOOLS --
-# TRGTv3 is scoped out of v1 there, so it's excluded here too even though its VCF format is TRGTv5-compatible.
-SEQUENCE_ACCURACY_TOOLS = ["TRGTv5", "LongTR", "ATaRVa", "HipSTR", "EHv5-bw2-optimized"]
+# Tools scored by this benchmark. Must match run_tools/run_genotyping_tools.py's SEQUENCE_ACCURACY_TOOLS.
+SEQUENCE_ACCURACY_TOOLS = ["TRGTv5", "TRGTv6", "LongTR", "ATaRVa", "HipSTR", "EHv5-bw2-optimized"]
 
 # (upper bound inclusive, label) for the stacked category panel, coarsest last. The bp cuts are absolute; the
 # normalized cuts are fractions of the true allele length.

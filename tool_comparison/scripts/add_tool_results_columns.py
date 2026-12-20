@@ -58,7 +58,7 @@ def parse_args():
                    help="Whether to print additional info about input and output columns.")
     p.add_argument("--tool", choices={
         "IlluminaEHv5", "ExpansionHunter", "EHv5-bw2-optimized", "GangSTR", "HipSTR",
-        "constrain", "TRGTv3", "TRGTv5", "LongTR", "inquiSTR", "vamos", "ATaRVa",
+        "constrain", "TRGTv5", "TRGTv6", "LongTR", "inquiSTR", "vamos", "ATaRVa",
         "EnsembleTR-EH+HipSTR", "EnsembleTR-EH+HipSTR+GangSTR"}, required=True,
         help="Which tool's results are in the input tsv file")
     p.add_argument("--filter-to-regions", action="append", default=[],
@@ -131,7 +131,7 @@ def main():
         tool_df_columns_to_keep += []
     elif args.tool == "LongTR":
         tool_df_columns_to_keep += ["Q", "DP", "DFLANKINDEL"]
-    elif args.tool in ("TRGTv3", "TRGTv5"):
+    elif args.tool in ("TRGTv5", "TRGTv6"):
         tool_df_columns_to_keep += []
     elif args.tool == "inquiSTR":
         tool_df_columns_to_keep += []

@@ -51,9 +51,8 @@ from rapidfuzz.distance import Levenshtein
 
 from str_analysis.extract_allele_sequences_from_vcf import CALLED, EXTRACTION_OK
 
-# Tools scored by this benchmark. Must match run_tools/run_genotyping_tools.py's SEQUENCE_ACCURACY_TOOLS --
-# TRGTv3 is scoped out of v1 there, so it's excluded here too even though its VCF format is TRGTv5-compatible.
-SEQUENCE_ACCURACY_TOOLS = ["TRGTv5", "LongTR", "ATaRVa", "HipSTR", "EHv5-bw2-optimized"]
+# Tools scored by this benchmark. Must match run_tools/run_genotyping_tools.py's SEQUENCE_ACCURACY_TOOLS.
+SEQUENCE_ACCURACY_TOOLS = ["TRGTv5", "TRGTv6", "LongTR", "ATaRVa", "HipSTR", "EHv5-bw2-optimized"]
 
 TRUTH_SEQUENCE_COLUMNS = ["TruthAlleleSequence: Allele 1", "TruthAlleleSequence: Allele 2"]
 TOOL_SEQUENCE_COLUMNS = ["ToolAlleleSequence: Allele 1", "ToolAlleleSequence: Allele 2"]

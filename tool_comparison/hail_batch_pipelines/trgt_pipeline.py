@@ -38,9 +38,9 @@ from step_pipeline import pipeline, Backend, Localize, Delocalize
 # current. The Artifact Registry copy is only written by a local `make push` and had drifted months
 # behind. Update this from docker_with_trgt/sha256_dockerhub.txt in the str-analysis repo.
 DOCKER_IMAGE = "weisburd/str-analysis-with-trgt@sha256:fadc6fb6cedbf6e64036a4807786ec323834eed3d2f8ad0450b21729f628cdd2"
-# TRGT v3.0.0 image (built from docker/trgt_v3). Update this from docker/trgt_v3/sha256_dockerhub.txt,
-# which `make push` writes alongside the Artifact Registry digest from the same build.
-TRGT_V3_DOCKER_IMAGE = "weisburd/str-analysis-with-trgt-v3@sha256:cc8f93556236eed45cf64529135f725401eb5f2e5a7bc55d3a4d50e2cded8190"
+# TRGT v6.0.0-rc1 image (built from docker/trgt_v6 on top of DOCKER_IMAGE). Update this from
+# docker/trgt_v6/sha256_artifact_registry.txt, which `make build` writes.
+TRGT_V6_DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-trgt-v6@sha256:a6b125132be11b5104de9dcc523991a84e598ed6ee9a799e6359e6a8dd91e96c"
 
 REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 REFERENCE_FASTA_FAI_PATH = "gs://str-truth-set/hg38/ref/hg38.fa.fai"
@@ -119,8 +119,11 @@ def main():
 
 def create_trgt_step(bp, *, reference_fasta, input_bam, input_bai, trgt_catalog_bed_paths, output_dir, output_prefix,
                      reference_fasta_fai=None, male_or_female="female", parse_reference_region_from_locus_id=False, cpu=16,
-                     docker_image=DOCKER_IMAGE, catalog_step=None):
+                     docker_image=DOCKER_IMAGE, catalog_step=None, genotyping_timeout_seconds=None):
     # catalog_step: optional upstream Step that produces the input catalog; the genotyping step(s) depend on it so they never run before the catalog exists.
+    # genotyping_timeout_seconds: time limit of the genotyping job. step_pipeline refuses to submit a Hail Batch pipeline
+    # with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..) on the
+    # returned combine step.
     if len(trgt_catalog_bed_paths) > 1:
         raise ValueError("Only one TRGT catalog bed file is currently supported")
     if len(trgt_catalog_bed_paths) == 0:
@@ -135,6 +138,7 @@ def create_trgt_step(bp, *, reference_fasta, input_bam, input_bai, trgt_catalog_
                      image=docker_image,
                      cpu=cpu,
                      storage="200Gi",
+                     timeout=genotyping_timeout_seconds,
                      output_dir=output_dir)
     if catalog_step is not None:
         s1.depends_on(catalog_step)

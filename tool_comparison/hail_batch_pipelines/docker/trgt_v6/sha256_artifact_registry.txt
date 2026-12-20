@@ -1,0 +1,1 @@
+us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-trgt-v6@sha256:a6b125132be11b5104de9dcc523991a84e598ed6ee9a799e6359e6a8dd91e96c
