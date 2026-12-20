@@ -152,8 +152,12 @@ def create_expansion_hunter_steps(bp, *, reference_fasta, input_bam, input_bai, 
                                   resume_checkpoint_dir=None, checkpoint_interval_seconds=600, output_motif_composition=None,
                                   max_depth=None, switch_to_user_account=False, output_genotype_timing=True,
                                   input_bam_size_bytes=None, all_outputs_precached=False,
-                                  extra_disk_gib_beyond_read_data_file=14):
+                                  extra_disk_gib_beyond_read_data_file=14, genotyping_timeout_seconds=None):
     """Adds the ExpansionHunter genotyping step(s) and the step that combines their JSON into TSV/BED.
+
+    genotyping_timeout_seconds (optional int) is the time limit of each genotyping job. step_pipeline refuses to submit
+    a Hail Batch pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call
+    .timeout(..) on the returned combine step.
 
     all_outputs_precached (bool) is passed to bp.new_step(..) for each step created here. Set it when the caller has
     already called bp.precache_file_paths(..) with a glob that matches these steps' outputs, so that deciding whether
@@ -284,6 +288,7 @@ def create_expansion_hunter_steps(bp, *, reference_fasta, input_bam, input_bai, 
                     else "standard"),
             localize_by=Localize.GSUTIL_COPY,
             storage=f"{int(input_bam_size_bytes/10**9) + extra_disk_gib_beyond_read_data_file}Gi",
+            timeout=genotyping_timeout_seconds,
             output_dir=output_dir,
             all_outputs_precached=all_outputs_precached)
 
