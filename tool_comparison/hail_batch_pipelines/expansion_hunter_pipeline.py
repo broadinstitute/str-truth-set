@@ -42,9 +42,10 @@ def _get_catalog_size_and_modification_time(catalog_path):
     catalog_stats = hfs.stat(catalog_path)
     return catalog_stats.size, catalog_stats.modification_time
 
-# Built from bw2/ExpansionHunter 053dcd8 (e90307c plus a Docker digest commit), which embeds the 2026-10-17
-# genotype-quality model
-DOCKER_IMAGE = "weisburd/str-analysis-with-expansion-hunter@sha256:9e3090a2a69506a513a42ec49d1b9f83f1f0302c828741c3dfde001c629435d8"
+# Built from bw2/ExpansionHunter c1013dc (8ea072e plus a Docker digest commit), which embeds the 2026-12-16
+# genotype-quality model, and libcurl 8.14.1 from bookworm-backports (bookworm's libcurl 7.88.1 leaked ~10-14 MB per
+# gs:// seek over HTTP/2)
+DOCKER_IMAGE = "weisburd/str-analysis-with-expansion-hunter@sha256:8961550565a67ea2b17dc781686bc21bc1b38eadc08f469bd237d8c85855e9a0"
 
 # optimized-streaming genotypes per-locus single-threaded, but htslib decompresses the
 # CRAM across up to 12 threads (HtsLowMemStreamingSampleAnalysis.cpp), so for an UNSHARDED run
