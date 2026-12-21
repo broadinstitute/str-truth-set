@@ -77,24 +77,20 @@ def compute_distance_func_wrapper(column_suffix1="ExpansionHunter", column_suffi
     """Creates function for computing distance between two genotypes"""
 
     def compute_distance_between_calls(row):
+        # each allele independently, so a partial call (one allele missing) keeps the distance of its called allele
         diffs = []
         for allele_number in 1, 2:
-            if pd.isna(row[f"NumRepeats: Allele {allele_number}: {column_suffix1}"]) or \
-               pd.isna(row[f"NumRepeats: Allele {allele_number}: {column_suffix2}"]):
-                return None, None, None, None
+            num_repeats1 = row[f"NumRepeats: Allele {allele_number}: {column_suffix1}"]
+            num_repeats2 = row[f"NumRepeats: Allele {allele_number}: {column_suffix2}"]
+            diffs.append(None if pd.isna(num_repeats1) or pd.isna(num_repeats2) else int(num_repeats1) - int(num_repeats2))
 
-            num_repeats_tool1_minus_tool2 = int(row[f"NumRepeats: Allele {allele_number}: {column_suffix1}"]) - \
-                                            int(row[f"NumRepeats: Allele {allele_number}: {column_suffix2}"])
-            diffs.append(num_repeats_tool1_minus_tool2)
-
-        return diffs[0], diffs[1], diffs[0] * row.MotifSize, diffs[1] * row.MotifSize
+        return diffs[0], diffs[1], *(None if diff is None else diff * row.MotifSize for diff in diffs)
 
     return compute_distance_between_calls
 
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--debug", action="store_true", help="Whether to print additional info about input and output columns.")
     p.add_argument("--output-tsv", help="Output path of combined tsv file")
     p.add_argument("--tool", help="Which tool to compare to the true genotype. If not specified, concordance columns "
         "are added for all tools found in the input tsv.",
@@ -169,44 +165,33 @@ def main():
 
 
 def write_alleles_table(df, output_tsv_path):
-    output_columns = []
+    """Writes df with one row per allele: each variant's Allele 1 row followed by its Allele 2 row.
+
+    Allele-specific columns ("... Allele 1: ..." and "... Allele 2: ...") become one "... Allele: ..." column, and
+    every other column is repeated in both rows. Values are written as they are, so pass df already converted to
+    strings with missing values blanked (as main() does).
+
+    Args:
+        df (pd.DataFrame): one row per variant.
+        output_tsv_path (str): path of the output table.
+    """
     for key in df.columns:
-        if "Allele 1" in key and "Allele 1: " not in key:
-            # assuming that all allele-specific columns include substring "Allele n: "
-            raise ValueError(f"Unexpected column name: {key}")
-        if "Allele 2" in key and "Allele 2: " not in key:
-            # assuming that all allele-specific columns include substring "Allele n: "
-            raise ValueError(f"Unexpected column name: {key}")
+        for allele in (1, 2):
+            if f"Allele {allele}" in key and f"Allele {allele}: " not in key:
+                # assuming that all allele-specific columns include substring "Allele n: "
+                raise ValueError(f"Unexpected column name: {key}")
 
-        if "Allele 1: " in key:
-            output_columns.append(key.replace("Allele 1: ", "Allele: "))
-        elif "Allele 2: " in key:
-            pass
-        else:
-            output_columns.append(key)
+    allele_dfs = []
+    for allele, other_allele in (1, 2), (2, 1):
+        allele_df = df[[key for key in df.columns if f"Allele {other_allele}: " not in key]]
+        allele_df = allele_df.rename(columns=lambda key: key.replace(f"Allele {allele}: ", "Allele: "))
+        # Allele 1 rows get even positions and Allele 2 rows odd ones, so sorting by position interleaves them
+        allele_df.index = range(allele - 1, 2 * len(df), 2)
+        allele_dfs.append(allele_df)
+    if set(allele_dfs[0].columns) != set(allele_dfs[1].columns):
+        raise ValueError(f"The Allele 1 and Allele 2 columns don't match: {sorted(set(allele_dfs[0].columns) ^ set(allele_dfs[1].columns))}")
 
-    output_rows = []
-    for row in df.to_dict("records"):
-        output_row1 = {}
-        output_row2 = {}
-        for key in df.columns:
-            if "Allele 1: " in key:
-                output_key = key.replace("Allele 1: ", "Allele: ")
-                output_row1[output_key] = row[key]
-            elif "Allele 2: " in key:
-                output_key = key.replace("Allele 2: ", "Allele: ")
-                output_row2[output_key] = row[key]
-            else:
-                output_key = key
-                output_row1[output_key] = row[key]
-                output_row2[output_key] = row[key]
-        output_rows.append(output_row1)
-        output_rows.append(output_row2)
-
-    df = None
-
-    alleles_df = pd.DataFrame(output_rows, columns=output_columns)
-    alleles_df = alleles_df.astype(str).replace(r"\.0$", "", regex=True).replace(r"^nan$", "", regex=True).replace(r"^None$", "", regex=True)
+    alleles_df = pd.concat(allele_dfs).sort_index()[allele_dfs[0].columns]
     alleles_df.to_csv(output_tsv_path, index=False, header=True, sep="\t")
 
     print(f"Wrote {len(alleles_df):,d} rows to {output_tsv_path}")

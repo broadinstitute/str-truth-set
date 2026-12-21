@@ -67,7 +67,10 @@ def main():
 
 
 def create_atarva_step(bp, *, reference_fasta, input_bam, input_bai, regions_bed_path, output_dir, output_prefix,
-                       reference_fasta_fai=None, male_or_female="female", amplicon=False, cpu=4, catalog_step=None):
+                       reference_fasta_fai=None, male_or_female="female", amplicon=False, cpu=4, catalog_step=None, genotyping_timeout_seconds=None):
+    # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
+    # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
+    # on the returned combine step.
     # catalog_step: optional upstream Step that produces the input catalog bed; the genotyping step depends on it so it
     # never runs before the catalog exists.
     # Size the disk to the localized bam/cram plus 30Gi of headroom (reference fasta + vcf/json outputs), rather than a
@@ -87,6 +90,7 @@ def create_atarva_step(bp, *, reference_fasta, input_bam, input_bai, regions_bed
                      # scales ~linearly with cpu. Per the paper it peaks near ~1GB/thread (PacBio HiFi/ONT Duplex) and
                      # ~3GB/thread (ONT Simplex), so cpu=4 fits comfortably in standard memory (4GB/core).
                      memory="standard",
+                     timeout=genotyping_timeout_seconds,
                      storage=f"{storage_gb}Gi",
                      output_dir=output_dir)
     if catalog_step is not None:
@@ -140,7 +144,7 @@ def create_atarva_step(bp, *, reference_fasta, input_bam, input_bai, regions_bed
     s1.command(f"bgzip {output_prefix}.vcf")
     s1.command("ls -lhrt")
 
-    s1.command(f"python3 -m str_analysis.convert_atarva_vcf_to_expansion_hunter_json --discard-hom-ref "
+    s1.command(f"python3 -m str_analysis.convert_atarva_vcf_to_expansion_hunter_json "
                f"--sample-id {output_prefix.split('.')[0]} "
                f"{output_prefix}.vcf.gz")
 

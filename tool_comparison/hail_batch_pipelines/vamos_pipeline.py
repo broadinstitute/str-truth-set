@@ -15,7 +15,7 @@ import re
 
 from step_pipeline import pipeline, Backend, Localize
 
-DOCKER_IMAGE = "weisburd/vamos@sha256:0cc901f8cf3f8242ab732d9879853d9a58a246775f974c1bc663aacfacd5251b"
+DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/vamos@sha256:4cdca578628dfb8428bf3a2c94532f8b621f6244984598ca02698aab4dccee42"
 
 REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 REFERENCE_FASTA_FAI_PATH = "gs://str-truth-set/hg38/ref/hg38.fa.fai"
@@ -59,7 +59,10 @@ def main():
 
 
 def create_vamos_step(bp, *, reference_fasta, input_bam, input_bai, expansion_hunter_catalog_paths, output_dir,
-                      output_prefix, reference_fasta_fai=None, cpu=16, catalog_step=None):
+                      output_prefix, reference_fasta_fai=None, cpu=16, catalog_step=None, genotyping_timeout_seconds=None):
+    # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
+    # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
+    # on the returned combine step.
     # catalog_step: optional upstream Step that produces the input catalog; the genotyping step(s) depend on it so they
     # never run before the catalog exists.
     if len(expansion_hunter_catalog_paths) > 1:
@@ -75,17 +78,12 @@ def create_vamos_step(bp, *, reference_fasta, input_bam, input_bai, expansion_hu
                      step_number=1,
                      image=DOCKER_IMAGE,
                      cpu=cpu,
+                     timeout=genotyping_timeout_seconds,
                      storage="200Gi",
                      output_dir=output_dir)
     if catalog_step is not None:
         s1.depends_on(catalog_step)
     s1.command("set -ex")
-
-    # the vamos image doesn't bundle str-analysis, so install it (with its dependencies) before running the catalog
-    # and vcf converters. Pin to a commit (not @main) so the converter output stays reproducible across runs; ideally
-    # bake a pinned str-analysis into the vamos image as docker_with_inquistr does and drop this runtime install.
-    s1.command("python3 -m pip install --no-cache-dir "
-               "'git+https://github.com/broadinstitute/str-analysis@62608ee5b68dec6e66b55a07b3e00389d7d0e31c'")
 
     local_bam = s1.input(input_bam, localize_by=Localize.COPY)
     if input_bai:
@@ -133,7 +131,7 @@ def create_vamos_step(bp, *, reference_fasta, input_bam, input_bai, expansion_hu
     s1.command(f"bgzip {output_prefix}.vcf")
     s1.command("ls -lhrt")
 
-    s1.command(f"python3 -m str_analysis.convert_vamos_vcf_to_expansion_hunter_json --discard-hom-ref "
+    s1.command(f"python3 -m str_analysis.convert_vamos_vcf_to_expansion_hunter_json "
                f"{output_prefix}.vcf.gz")
 
     s1.command("ls -lhrt")
@@ -152,9 +150,6 @@ def create_vamos_step(bp, *, reference_fasta, input_bam, input_bai, expansion_hu
                      output_dir=output_dir)
 
     s2.depends_on(s1)
-
-    s2.command("python3 -m pip install --no-cache-dir "
-               "'git+https://github.com/broadinstitute/str-analysis@62608ee5b68dec6e66b55a07b3e00389d7d0e31c'")
 
     s2.command("set -ex")
     s2.command("mkdir /io/run_dir; cd /io/run_dir")

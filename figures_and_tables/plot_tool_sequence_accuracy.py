@@ -28,12 +28,7 @@ import seaborn as sns
 
 from plot_tool_accuracy_by_allele_size import (
     GREEN_COLOR, NO_CALL_LABEL, SEQUENCING_DATA_TYPE_LABELS, TITLE_TOOL_LABELS,
-    bin_num_repeats_wrapper, plot_empty_image)
-
-sns.set_context(font_scale=1.1, rc={
-    "font.family": "sans-serif",
-    "svg.fonttype": "none",  # add text as text rather than curves
-})
+    bin_num_repeats_wrapper, format_x_bins, hipstr_skips_motif_bin, plot_empty_image, select_genotype_subset, select_motif_sizes)
 
 # Tools scored by this benchmark. Must match run_tools/run_genotyping_tools.py's SEQUENCE_ACCURACY_TOOLS.
 SEQUENCE_ACCURACY_TOOLS = ["TRGTv5", "TRGTv6", "LongTR", "ATaRVa", "HipSTR", "EHv5-bw2-optimized"]
@@ -124,10 +119,9 @@ def plot_sequence_accuracy(df, args, distance_column, category_column, category_
     # the x bins are strings, so give both panels the same explicit order (numeric order of the underlying diff)
     x_order = list(dict.fromkeys(df[X_COLUMN]))
 
-    for i, ax in enumerate(axes):
+    for ax in axes:
         ax.xaxis.labelpad = ax.yaxis.labelpad = 15
         ax.set_xlabel("True Allele Size Minus Number of Repeats in Reference Genome", fontsize=14)
-        ax.tick_params(axis="x")
 
     axes[0].spines.right.set_visible(False)
     axes[0].spines.top.set_visible(False)
@@ -157,19 +151,10 @@ def plot_sequence_accuracy(df, args, distance_column, category_column, category_
 
     fig.tight_layout()
 
-    n_lookup = dict(df.groupby(X_COLUMN).count().LocusId)
-    for ax in axes:
-        ax.set_xticklabels(ax.get_xticklabels(), rotation=45, horizontalalignment="right", rotation_mode="anchor",
-                           fontsize=11)
-        ax.set_yticklabels(ax.get_yticklabels(), fontsize=12)
-        # add n=.. above each bar, as in plot_tool_accuracy_by_allele_size
-        for xtick, text in zip(ax.get_xticks(), ax.get_xticklabels()):
-            n_for_bin = n_lookup.get(text.get_text())
-            if n_for_bin:
-                ax.text(xtick, 1.018, f"{n_for_bin:,d}", ha="left", va="bottom", color="#777777", fontsize=12,
-                        rotation=45, transform=ax.get_xaxis_transform())
-        ax.text(0, 1.15, "Alleles Per Bin", ha="left", va="bottom", color="#777777", fontsize=12,
-                transform=ax.transAxes)
+    # the box plot only uses the scored alleles (those with a distance), while the histogram shows every allele
+    n_lookups = [dict(df[df[distance_column].notna()].groupby(X_COLUMN).size()), dict(df.groupby(X_COLUMN).size())]
+    for ax, n_lookup, n_label in zip(axes, n_lookups, ["Scored Alleles Per Bin", "Alleles Per Bin"]):
+        format_x_bins(ax, n_lookup, n_label)
 
     if tool_name:
         sns.move_legend(axes[1], loc="upper left", bbox_to_anchor=(1.02, 1))
@@ -201,106 +186,90 @@ def generate_all_plots(df, args):
             bin_edit_distance(abs(d) if metric.get("bin_on_absolute_value") and pd.notna(d) else d, metric["bins"])
             for d in df[distance_column]]
 
-        for motif_size in (["all_motifs"] if args.min_motif_size is None and args.max_motif_size is None
-                           else [f"{args.min_motif_size}-{args.max_motif_size}bp"]):
-            if motif_size == "all_motifs":
-                df_motif = df[(2 <= df["MotifSize"]) & (df["MotifSize"] <= 50)]
-                motif_filename_token = ".all_motifs"
-                motif_description = "all motif sizes"
-            else:
-                df_motif = df
-                if args.min_motif_size:
-                    df_motif = df_motif[args.min_motif_size <= df_motif["MotifSize"]]
-                if args.max_motif_size:
-                    df_motif = df_motif[df_motif["MotifSize"] <= args.max_motif_size]
-                motif_filename_token = f".{args.min_motif_size}to{args.max_motif_size}bp_motifs"
-                motif_description = f"{args.min_motif_size}bp to {args.max_motif_size}bp motifs"
+        df_motif = select_motif_sizes(df, args.min_motif_size, args.max_motif_size)
+        if args.min_motif_size is None and args.max_motif_size is None:
+            motif_filename_token = ".all_motifs"
+            motif_description = "2bp to 50bp motifs"
+        else:
+            motif_filename_token = f".{args.min_motif_size}to{args.max_motif_size}bp_motifs"
+            motif_description = f"{args.min_motif_size}bp to {args.max_motif_size}bp motifs"
 
-            for genotype_subset in ["all", "HET", "HOM"] if not args.genotype else [args.genotype]:
-                if genotype_subset == "all":
-                    df_genotype = df_motif
-                    genotype_filename_token = ".all_genotypes"
+        for genotype_subset in ["all", "HET", "HOM"] if not args.genotype else [args.genotype]:
+            df_genotype = select_genotype_subset(df_motif, genotype_subset)
+            genotype_filename_token = ".all_genotypes" if genotype_subset == "all" else f".{genotype_subset}"
+
+            # Mirrors plot_tool_accuracy_by_allele_size.py's exclude_no_call_loci variant: both are generated
+            # for every other facet combination, and the viewer's Hide "No Call" loci checkbox picks between
+            # them. Dropping the no-call alleles also drops them from the "% exactly right" denominator, so the
+            # two variants deliberately report different percentages for the same locus set.
+            for exclude_no_call_loci in [False, True]:
+                if exclude_no_call_loci:
+                    df_plot = df_genotype[df_genotype[category_column] != NO_CALL_LABEL]
+                    no_call_filename_token = ".exclude_no_call_loci"
                 else:
-                    df_genotype = df_motif[df_motif["SummaryString"].str.contains(f":{genotype_subset}")]
-                    genotype_filename_token = f".{genotype_subset}"
+                    df_plot = df_genotype
+                    no_call_filename_token = ""
 
-                # Mirrors plot_tool_accuracy_by_allele_size.py's exclude_no_call_loci variant: both are generated
-                # for every other facet combination, and the viewer's Hide "No Call" loci checkbox picks between
-                # them. Dropping the no-call alleles also drops them from the "% exactly right" denominator, so the
-                # two variants deliberately report different percentages for the same locus set.
-                for exclude_no_call_loci in [False, True]:
-                    if exclude_no_call_loci:
-                        df_plot = df_genotype[df_genotype[category_column] != NO_CALL_LABEL]
-                        no_call_filename_token = ".exclude_no_call_loci"
-                    else:
-                        df_plot = df_genotype
-                        no_call_filename_token = ""
+                output_image_filename = ("tool_sequence_accuracy_by_true_allele_size"
+                                         f".{metric_name}{motif_filename_token}{genotype_filename_token}"
+                                         f".{args.coverage}{no_call_filename_token}.{args.tool}")
 
-                    output_image_filename = ("tool_sequence_accuracy_by_true_allele_size"
-                                             f".{metric_name}{motif_filename_token}{genotype_filename_token}"
-                                             f".{args.coverage}{no_call_filename_token}.{args.tool}")
+                filter_description = [motif_description]
+                if genotype_subset != "all":
+                    filter_description.append(genotype_subset)
+                if exclude_no_call_loci:
+                    filter_description.append("exclude no-call loci")
 
-                    filter_description = [motif_description]
-                    if genotype_subset != "all":
-                        filter_description.append(genotype_subset)
-                    if exclude_no_call_loci:
-                        filter_description.append("exclude no-call loci")
+                data_type_label = SEQUENCING_DATA_TYPE_LABELS.get(args.sequencing_data_type, "genome")
+                coverage_label = ("exome data" if args.coverage == "exome"
+                                  else f"{args.coverage} {data_type_label} data")
 
-                    data_type_label = SEQUENCING_DATA_TYPE_LABELS.get(args.sequencing_data_type, "genome")
-                    coverage_label = ("exome data" if args.coverage == "exome"
-                                      else f"{args.coverage} {data_type_label} data")
+                # HipSTR doesn't support motifs larger than 9bp, so bins entirely above that are always empty.
+                skip_message = None
+                if args.tool == "HipSTR" and hipstr_skips_motif_bin(args.min_motif_size, args.max_motif_size):
+                    skip_message = "HipSTR doesn't support motif sizes larger than 9bp"
+                elif len(df_plot) < 10:
+                    skip_message = "Not enough alleles to create plot"
 
-                    # HipSTR doesn't support motifs larger than 9bp, so bins entirely above that are always empty.
-                    # A None lower bound means "unstratified" (the all_motifs bin), not "no lower limit" -- it must
-                    # not be treated as satisfying "> 9", or the all_motifs bin (which does include HipSTR's real
-                    # 2-9bp calls) gets wrongly blanked too.
-                    skip_message = None
-                    if args.tool == "HipSTR" and (
-                            args.min_motif_size is not None and args.min_motif_size > 9
-                            and (args.max_motif_size is None or args.max_motif_size > 9)):
-                        skip_message = "HipSTR doesn't support motif sizes larger than 9bp"
-                    elif len(df_plot) < 10:
-                        skip_message = "Not enough alleles to create plot"
+                n_locus_ids = len(set(df_plot.LocusId))
+                figure_title_line2 = f"{n_locus_ids:,d} loci (" + ", ".join(filter_description) + ")"
+                if skip_message:
+                    figure_title_line1 = f"{TITLE_TOOL_LABELS.get(args.tool, args.tool)} {coverage_label}"
+                    print(f"Skipping {output_image_filename}: {skip_message}")
+                    plot_empty_image(figure_title_line1 + "\n\n" + figure_title_line2, skip_message,
+                                     args.width, args.height)
+                else:
+                    num_alleles_exactly_right = sum(df_plot[category_column] == metric["bins"][0][1])
+                    figure_title_line1 = (
+                        f"{TITLE_TOOL_LABELS.get(args.tool, args.tool)} got {num_alleles_exactly_right:,d} out of "
+                        f"{len(df_plot):,d} {metric['exactly_right_noun']} "
+                        f"({100*num_alleles_exactly_right/len(df_plot):0.1f}%) exactly right in {coverage_label}")
+                    print(figure_title_line1)
+                    print(f"Plotting {len(df_plot):,d} out of {len(df):,d} rows")
 
-                    n_locus_ids = len(set(df_plot.LocusId))
-                    figure_title_line2 = f"{n_locus_ids:,d} loci (" + ", ".join(filter_description) + ")"
-                    if skip_message:
-                        figure_title_line1 = f"{TITLE_TOOL_LABELS.get(args.tool, args.tool)} {coverage_label}"
-                        print(f"Skipping {output_image_filename}: {skip_message}")
-                        plot_empty_image(figure_title_line1 + "\n\n" + figure_title_line2, skip_message,
-                                         args.width, args.height)
-                    else:
-                        num_alleles_exactly_right = sum(df_plot[category_column] == metric["bins"][0][1])
-                        figure_title_line1 = (
-                            f"{TITLE_TOOL_LABELS.get(args.tool, args.tool)} got {num_alleles_exactly_right:,d} out of "
-                            f"{len(df_plot):,d} {metric['exactly_right_noun']} "
-                            f"({100*num_alleles_exactly_right/len(df_plot):0.1f}%) exactly right in {coverage_label}")
-                        print(figure_title_line1)
-                        print(f"Plotting {len(df_plot):,d} out of {len(df):,d} rows")
+                    category_order = [NO_CALL_LABEL] + [label for _, label in metric["bins"]]
+                    present = set(df_plot[category_column])
+                    category_order = [label for label in category_order if label in present]
+                    palette = [NO_CALL_COLOR] + CATEGORY_COLORS
+                    palette = [color for label, color in zip(
+                        [NO_CALL_LABEL] + [l for _, l in metric["bins"]], palette) if label in present]
 
-                        category_order = [NO_CALL_LABEL] + [label for _, label in metric["bins"]]
-                        present = set(df_plot[category_column])
-                        category_order = [label for label in category_order if label in present]
-                        palette = [NO_CALL_COLOR] + CATEGORY_COLORS
-                        palette = [color for label, color in zip(
-                            [NO_CALL_LABEL] + [l for _, l in metric["bins"]], palette) if label in present]
+                    plot_sequence_accuracy(
+                        df_plot, args,
+                        distance_column=distance_column,
+                        category_column=category_column,
+                        category_order=category_order,
+                        palette=palette,
+                        axis_label=metric["axis_label"],
+                        legend_title=metric["legend_title"],
+                        tool_name=args.tool,
+                        figure_title=figure_title_line1 + "\n\n" + figure_title_line2 if args.show_title else None)
 
-                        plot_sequence_accuracy(
-                            df_plot, args,
-                            distance_column=distance_column,
-                            category_column=category_column,
-                            category_order=category_order,
-                            palette=palette,
-                            axis_label=metric["axis_label"],
-                            legend_title=metric["legend_title"],
-                            tool_name=args.tool,
-                            figure_title=figure_title_line1 + "\n\n" + figure_title_line2 if args.show_title else None)
-
-                    output_path = os.path.join(args.output_dir, f"{output_image_filename}.{args.image_type}")
-                    plt.savefig(output_path, dpi=300, bbox_inches="tight")
-                    plt.close()
-                    print(f"Saved {output_path}")
-                    plot_counter += 1
+                output_path = os.path.join(args.output_dir, f"{output_image_filename}.{args.image_type}")
+                plt.savefig(output_path, dpi=300, bbox_inches="tight")
+                plt.close()
+                print(f"Saved {output_path}")
+                plot_counter += 1
 
     return plot_counter
 

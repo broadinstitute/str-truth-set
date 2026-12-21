@@ -1,4 +1,4 @@
-FROM python:3.9-slim-bullseye
+FROM python:3.9-slim-bookworm
 
 RUN apt update && apt-get install --no-install-recommends -y \
     ca-certificates \
@@ -65,5 +65,9 @@ RUN cd / \
 	&& curl -fsSL "https://zenodo.org/record/8357361/files/q-0.2_motifs.set148.bed.gz?download=1"  > q-0.2_motifs.set148.bed.gz \
 	&& curl -fsSL "https://zenodo.org/record/8357361/files/q-0.3_motifs.set148.bed.gz?download=1"  > q-0.3_motifs.set148.bed.gz
 
+# str-analysis provides the vamos catalog/vcf converters and combine_str_json_to_tsv that vamos_pipeline runs. Pinned to a
+# commit so the converter output stays reproducible.
+RUN python3 -m pip install --no-cache-dir \
+    'git+https://github.com/broadinstitute/str-analysis@62608ee5b68dec6e66b55a07b3e00389d7d0e31c'
 
 ENTRYPOINT ["/bin/bash"]

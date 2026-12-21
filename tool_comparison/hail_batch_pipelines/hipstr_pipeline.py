@@ -79,7 +79,10 @@ def main():
     bp.run()
 
 def create_hipstr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_bed_file_paths, output_dir, output_prefix, reference_fasta_fai=None,
-                        male_or_female="female", catalog_step=None, cpu=1, memory="standard"):
+                        male_or_female="female", catalog_step=None, cpu=1, memory="standard", genotyping_timeout_seconds=None):
+    # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
+    # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
+    # on the returned combine step.
     # catalog_step: optional upstream Step that produces the input catalog; the genotyping step(s) depend on it so they never run before the catalog exists.
     # cpu / memory: Hail Batch VM sizing for the genotyping step (defaults cpu=1 / memory="standard" preserve prior
     #         behavior, and are also what the resource benchmark itself passes -- see BENCHMARK_TOOL_CONFIG["HipSTR"]
@@ -100,6 +103,7 @@ def create_hipstr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_be
                          cpu=cpu,
                          memory=memory,
                          localize_by=Localize.GSUTIL_COPY,
+                         timeout=genotyping_timeout_seconds,
                          storage=f"{int(input_bam_file_stats.size/10**9) + 25}Gi",
                          output_dir=output_dir)
         step1s.append(s1)

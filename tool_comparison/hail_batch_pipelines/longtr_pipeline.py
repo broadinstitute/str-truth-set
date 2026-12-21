@@ -136,7 +136,10 @@ def main():
 
 
 def create_longtr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_bed_paths, output_dir, output_prefix,
-                        reference_fasta_fai=None, male_or_female="female", min_mean_qual=None, catalog_step=None):
+                        reference_fasta_fai=None, male_or_female="female", min_mean_qual=None, catalog_step=None, genotyping_timeout_seconds=None):
+    # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
+    # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
+    # on the returned combine step.
     # catalog_step: optional upstream Step that produces the input catalog; the genotyping step(s) depend on it so they never run before the catalog exists.
     step1s = []
     step1_output_json_paths = []
@@ -152,6 +155,7 @@ def create_longtr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_be
                          image=DOCKER_IMAGE,
                          cpu=1,
                          localize_by=Localize.COPY,
+                         timeout=genotyping_timeout_seconds,
                          storage=f"{int(input_bam_file_stats.size/10**9) + 25}Gi")
         step1s.append(s1)
         if catalog_step is not None:

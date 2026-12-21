@@ -5,6 +5,8 @@ import os
 import pandas as pd
 import seaborn as sns
 
+from plot_tool_accuracy_by_allele_size import bin_num_repeats_wrapper
+
 sns.set_context("paper", font_scale=1.1, rc={
     "font.family": "sans-serif",
     "svg.fonttype": "none",  # add text as text rather than curves
@@ -16,37 +18,6 @@ sns.set_context("paper", font_scale=1.1, rc={
 GREEN_COLOR = "#50AA44"
 
 NO_CALL_LABEL = "No Call"
-
-
-def bin_num_repeats_wrapper(bin_size=1):
-    """Create a function that converts the integer number of STR repeats to a histogram bin"""
-
-    def bin_num_repeats(row):
-        num_repeats = row["DiffFromRefRepeats: Allele: Truth"]
-        if num_repeats == 0:
-            return "0"
-
-        sign = "-" if num_repeats < 0 else "+"
-        num_repeats = abs(num_repeats)
-        if row["Coverage"] == "exome":
-            if 13 <= num_repeats:
-                return f"{sign}13 or more"
-        else:
-            if 21 <= num_repeats <= 25:
-                return f"{sign}21 to {sign}25"
-            if 26 <= num_repeats <= 30:
-                return f"{sign}26 to {sign}30"
-            if 31 <= num_repeats:
-                return f"{sign}31 or more"
-
-        if bin_size == 1:
-            return f"{sign}{int(num_repeats)}"
-
-        start = int((num_repeats - 1)/bin_size) * bin_size
-        end = start + bin_size
-        return f"{sign}{int(start + 1)} to {sign}{int(end)}"
-
-    return bin_num_repeats
 
 
 def compute_fraction_exactly_right(df, tool):

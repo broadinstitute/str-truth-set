@@ -72,7 +72,10 @@ def main():
 
 def create_inquistr_steps(bp, *, reference_fasta, input_bam, input_bai, inquistr_catalog_bed_paths, output_dir,
                           output_prefix, reference_fasta_fai=None, male_or_female="female", cpu=16, unphased=True,
-                          catalog_step=None):
+                          catalog_step=None, genotyping_timeout_seconds=None):
+    # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
+    # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
+    # on the returned combine step.
     # catalog_step: optional upstream Step that produces the input catalog; the genotyping step(s) depend on it so they
     # never run before the catalog exists.
     if len(inquistr_catalog_bed_paths) > 1:
@@ -86,6 +89,7 @@ def create_inquistr_steps(bp, *, reference_fasta, input_bam, input_bai, inquistr
                      step_number=1,
                      image=DOCKER_IMAGE,
                      cpu=cpu,
+                     timeout=genotyping_timeout_seconds,
                      storage="200Gi",
                      output_dir=output_dir)
     if catalog_step is not None:
@@ -127,7 +131,7 @@ def create_inquistr_steps(bp, *, reference_fasta, input_bam, input_bai, inquistr
     """)
     s1.command("ls -lhrt")
 
-    s1.command(f"python3 -m str_analysis.convert_inquistr_calls_to_expansion_hunter_json --discard-hom-ref "
+    s1.command(f"python3 -m str_analysis.convert_inquistr_calls_to_expansion_hunter_json "
                f"{output_prefix}.inq")
 
     s1.command("ls -lhrt")

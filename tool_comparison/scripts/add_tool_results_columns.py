@@ -1,7 +1,4 @@
 import argparse
-import collections
-import gzip
-from intervaltree import IntervalTree, Interval
 import os
 import pandas as pd
 from pprint import pprint
@@ -61,9 +58,6 @@ def parse_args():
         "constrain", "TRGTv5", "TRGTv6", "LongTR", "inquiSTR", "vamos", "ATaRVa",
         "EnsembleTR-EH+HipSTR", "EnsembleTR-EH+HipSTR+GangSTR"}, required=True,
         help="Which tool's results are in the input tsv file")
-    p.add_argument("--filter-to-regions", action="append", default=[],
-                   help="Optional bed file(s) of regions of interest. Rows in the input table that aren't contained in "
-                        "the regions in the bed file(s) will be discarded.")
     p.add_argument("--output-tsv", help="Output path of combined tsv file")
     p.add_argument("tool_results_tsv", help="Path of the tool results combined tsv file.")
     p.add_argument("truth_set_or_negative_loci_tsv", help="Path of the truth set or negative_loci tsv")
@@ -75,39 +69,6 @@ def parse_args():
             p.error(f"{path} not found")
 
     return args
-
-
-def parse_bed_to_interval_tree(bed_file_path):
-    interval_trees = collections.defaultdict(IntervalTree)
-
-    counter = 0
-    fopen = gzip.open if bed_file_path.endswith("gz") else open
-    with fopen(bed_file_path, "rt") as f:
-        for i, line in enumerate(f):
-            fields = line.strip().split("\t")
-            chrom = fields[0].replace("chr", "")
-            start_0based = int(fields[1])
-            end_1based = int(fields[2])
-            interval_trees[chrom].add(Interval(start_0based, end_1based))
-            counter += 1
-    print(f"Parsed {counter:,d} rows from {bed_file_path}")
-    return interval_trees
-
-
-def filter_to_regions(df, interval_trees, genomic_region_column="ReferenceRegion"):
-    def is_row_in_interval_trees(row):
-        genomic_region = row[genomic_region_column]
-        fields = re.split("[:-]", genomic_region)
-        chrom = fields[0].replace("chr", "")
-        start = int(fields[1])
-        end = int(fields[2])
-        row_interval = Interval(start, end)
-        for tree_interval in interval_trees[chrom].overlap(start, end):
-            if tree_interval.contains_interval(row_interval):
-                return True
-        return False
-
-    return df[df.apply(is_row_in_interval_trees, axis=1)]
 
 
 def main():
@@ -153,25 +114,6 @@ def main():
         tool_df = pd.DataFrame()
     print(f"Read {len(tool_df):,d} rows from {args.tool_results_tsv} with {len(tool_df.columns):,d} columns:")
     print(", ".join(tool_df.columns))
-    for bed_file_path in args.filter_to_regions:
-        regions_interval_trees = parse_bed_to_interval_tree(bed_file_path)
-        before = len(truth_set_df)
-        truth_set_df = filter_to_regions(truth_set_df, regions_interval_trees, genomic_region_column="LocusId")
-        if before != len(truth_set_df):
-            print(f"Filtered out {before-len(truth_set_df):,d} out of {before:,d} ({(before-len(truth_set_df))/before:0.1%}) "
-                  f"rows when filtering {args.truth_set_or_negative_loci_tsv} to regions in {bed_file_path}")
-        else:
-            print(f"All {len(truth_set_df):,d} rows from {args.truth_set_or_negative_loci_tsv} are already in regions "
-                  f"from {bed_file_path}")
-
-        before = len(tool_df)
-        tool_df = filter_to_regions(tool_df, regions_interval_trees, genomic_region_column="Locus")
-        if before != len(tool_df):
-            print(f"Filtered out {before-len(tool_df):,d} out of {before:,d} ({(before-len(tool_df))/before:0.1%}) "
-                  f"rows when filtering {args.tool_results_tsv} to regions in {bed_file_path}")
-        else:
-            print(f"All {len(tool_df):,d} rows from {args.tool_results_tsv} are already in regions "
-                  f"from {bed_file_path}")
 
     if len(tool_df) > 0:
         tool_df.rename(columns={
@@ -209,10 +151,13 @@ def main():
 
         # Haploid calls (male chrX/chrY outside the PAR) have only Allele 1 set and Allele 2 == NaN. The truth set
         # represents these HEMI loci as a duplicated diploid genotype (short allele == long allele), so mirror that here by
-        # copying Allele 1 into the missing Allele 2. Without this, the NaN Allele 2 RepeatSize would be filled with the
-        # reference size below (making IsRef: Allele 2 spuriously True -> "Called Het Ref") and the per-allele distance
-        # computation would discard the valid Allele 1 comparison (-> "No Call").
-        haploid_mask = tool_df["NumRepeats: Allele 1"].notna() & tool_df["NumRepeats: Allele 2"].isna()
+        # copying Allele 1 into the missing Allele 2 at the loci the truth set classifies as HEMI (the v1 truth set
+        # format has no HEMI class). Elsewhere a single-allele call (e.g. inquiSTR when one haplotype has no usable
+        # reads) is a partial diploid call, and its missing Allele 2 stays a no-call.
+        hemi_locus_ids = set(truth_set_df.loc[truth_set_df["HET_or_HOM_or_HEMI_or_MULTI"] == "HEMI", "LocusId"]) \
+            if "HET_or_HOM_or_HEMI_or_MULTI" in truth_set_df.columns else set()
+        haploid_mask = (tool_df["LocusId"].isin(hemi_locus_ids)
+                        & tool_df["NumRepeats: Allele 1"].notna() & tool_df["NumRepeats: Allele 2"].isna())
         for allele_1_column in ("NumRepeats: Allele 1", "RepeatSize (bp): Allele 1",
                                 "CI start: Allele 1", "CI end: Allele 1", "CI size: Allele 1"):
             allele_2_column = allele_1_column.replace("Allele 1", "Allele 2")
@@ -226,26 +171,24 @@ def main():
         # Use the tool/truth-set-reported base-pair size when present (it can be a non-integer multiple of the motif for
         # partial-repeat VNTRs); only derive it from NumRepeats * MotifSize where the reported size is missing, then fall
         # back to the reference size for fully-missing alleles. Overwriting unconditionally would force every size to an
-        # integer motif multiple and break the IsRef/IsHomRef comparisons below for partial-repeat loci.
+        # integer motif multiple.
         for allele in ("Allele 1", "Allele 2"):
-            if f"RepeatSize (bp): {allele}" in tool_df.columns:
-                tool_df[f"RepeatSize (bp): {allele}"] = tool_df[f"RepeatSize (bp): {allele}"].fillna(
-                    tool_df[f"NumRepeats: {allele}"] * tool_df["MotifSize"])
-            else:
-                tool_df[f"RepeatSize (bp): {allele}"] = tool_df[f"NumRepeats: {allele}"] * tool_df["MotifSize"]
+            if f"RepeatSize (bp): {allele}" not in tool_df.columns:
+                tool_df[f"RepeatSize (bp): {allele}"] = float("nan")
+            # A size derived from the repeat count is always a whole number of motifs, so it never equals the size of a
+            # partial-repeat reference. Those alleles are compared to the reference by repeat count instead (both are
+            # whole repeats), and reported sizes by base pairs, without truncating to int. A missing allele is never
+            # a reference call, even though its size is filled with the reference size.
+            size_is_reported = tool_df[f"RepeatSize (bp): {allele}"].notna()
+            size_is_derived = ~size_is_reported & tool_df[f"NumRepeats: {allele}"].notna()
+            tool_df[f"RepeatSize (bp): {allele}"] = tool_df[f"RepeatSize (bp): {allele}"].fillna(
+                tool_df[f"NumRepeats: {allele}"] * tool_df["MotifSize"])
             tool_df[f"RepeatSize (bp): {allele}"] = tool_df[f"RepeatSize (bp): {allele}"].fillna(
                 tool_df["NumRepeatsInReference"] * tool_df["MotifSize"])
-
-        # Compare base-pair sizes without truncating to int: RepeatSize (bp) can be a non-integer multiple of the motif
-        # for partial-repeat VNTRs, and truncating here would both mis-classify those alleles and disagree with the
-        # (non-truncating) IsHomRef comparison below.
-        tool_df.loc[:, "IsRef: Allele 1"] = tool_df["LocusSize (bp)"] == tool_df["RepeatSize (bp): Allele 1"]
-        tool_df.loc[:, "IsRef: Allele 2"] = tool_df["LocusSize (bp)"] == tool_df["RepeatSize (bp): Allele 2"]
-        tool_df.loc[:, "IsHomRef"] = (
-             tool_df["RepeatSize (bp): Allele 1"] == tool_df["RepeatSize (bp): Allele 2"]
-        ) & (
-            tool_df["LocusSize (bp)"] == tool_df["RepeatSize (bp): Allele 1"]
-        )
+            tool_df.loc[:, f"IsRef: {allele}"] = (
+                (size_is_derived & (tool_df[f"NumRepeats: {allele}"] == tool_df["NumRepeatsInReference"]))
+                | (size_is_reported & (tool_df["LocusSize (bp)"] == tool_df[f"RepeatSize (bp): {allele}"])))
+        tool_df.loc[:, "IsHomRef"] = tool_df["IsRef: Allele 1"] & tool_df["IsRef: Allele 2"]
 
         if args.verbose:
             print("="*100)
@@ -293,6 +236,18 @@ def main():
         print(f"Merged table has the same number of rows ({len(truth_set_df):,d}) as the truth set.")
     else:
         raise ValueError("Merged table has fewer rows than the results table.")
+
+    # A partial diploid call has a single allele with no short/long order, so move it to the slot of the truth allele
+    # it's closest to (keeping Allele 1 on a tie) by swapping the tool's two sets of per-allele columns.
+    tool_allele_1 = df_merged[f"NumRepeats: Allele 1: {args.tool}"]
+    move_to_allele_2 = (
+        tool_allele_1.notna() & df_merged[f"NumRepeats: Allele 2: {args.tool}"].isna()
+        & ((tool_allele_1 - df_merged["NumRepeats: Allele 2: Truth"]).abs()
+           < (tool_allele_1 - df_merged["NumRepeats: Allele 1: Truth"]).abs()))
+    for allele_1_column in [c for c in df_merged.columns if c.endswith(f": Allele 1: {args.tool}")]:
+        allele_2_column = allele_1_column.replace(": Allele 1: ", ": Allele 2: ")
+        df_merged.loc[move_to_allele_2, [allele_1_column, allele_2_column]] = \
+            df_merged.loc[move_to_allele_2, [allele_2_column, allele_1_column]].to_numpy()
 
     if not args.output_tsv:
         args.output_tsv = args.truth_set_or_negative_loci_tsv.replace(".tsv", f".with_{args.tool}_results.tsv")
