@@ -16,9 +16,9 @@ from step_pipeline import pipeline, Backend, Localize
 # current. The Artifact Registry copy is only written by a local `make push` and had drifted months
 # behind. Update this from docker_with_trgt/sha256_dockerhub.txt in the str-analysis repo.
 DOCKER_IMAGE = "weisburd/str-analysis-with-trgt@sha256:fadc6fb6cedbf6e64036a4807786ec323834eed3d2f8ad0450b21729f628cdd2"
-# TRGT v6.0.0-rc1 image (built from docker/trgt_v6 on top of DOCKER_IMAGE). Update this from
+# TRGT v6.0.0-rc2 image (built from docker/trgt_v6 on top of DOCKER_IMAGE). Update this from
 # docker/trgt_v6/sha256_artifact_registry.txt, which `make build` writes.
-TRGT_V6_DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-trgt-v6@sha256:a6b125132be11b5104de9dcc523991a84e598ed6ee9a799e6359e6a8dd91e96c"
+TRGT_V6_DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-trgt-v6@sha256:e6013434949cadad4ccffe62f74b15653a1cc532f6163c51a4445b4f30ca8a3c"
 
 REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 REFERENCE_FASTA_FAI_PATH = "gs://str-truth-set/hg38/ref/hg38.fa.fai"
