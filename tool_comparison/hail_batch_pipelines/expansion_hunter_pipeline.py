@@ -42,10 +42,10 @@ def _get_catalog_size_and_modification_time(catalog_path):
     catalog_stats = hfs.stat(catalog_path)
     return catalog_stats.size, catalog_stats.modification_time
 
-# Built from bw2/ExpansionHunter c1013dc (8ea072e plus a Docker digest commit), which embeds the 2026-12-16
-# genotype-quality model, and libcurl 8.14.1 from bookworm-backports (bookworm's libcurl 7.88.1 leaked ~10-14 MB per
-# gs:// seek over HTTP/2)
-DOCKER_IMAGE = "weisburd/str-analysis-with-expansion-hunter@sha256:8961550565a67ea2b17dc781686bc21bc1b38eadc08f469bd237d8c85855e9a0"
+# ExpansionHunter v7 (the Rust rewrite, bw2/ExpansionHunter cc07c93), built by docker/expansion_hunter_v7 on top of
+# the previous image (C++ bw2/ExpansionHunter c1013dc with libcurl 8.14.1), whose str-analysis, samtools and
+# IlluminaExpansionHunter it keeps
+DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-expansion-hunter-v7@sha256:850178ee7b4216904fbc219fadc7045ad58da41dc782ba828f067e2d53bf7b83"
 
 # optimized-streaming genotypes per-locus single-threaded, but htslib decompresses the
 # CRAM across up to 12 threads (HtsLowMemStreamingSampleAnalysis.cpp), so for an UNSHARDED run
@@ -560,7 +560,7 @@ echo "Checkpoint uploader running as $CHECKPOINT_UPLOADER_PID, every {checkpoint
         s2.command(f"ln -s {local_path}")
 
     s2.command("set -x")
-    s2.command(f"python3.9 -m str_analysis.combine_str_json_to_tsv --include-extra-expansion-hunter-fields "
+    s2.command(f"python3 -m str_analysis.combine_str_json_to_tsv --include-extra-expansion-hunter-fields "
                f"--output-prefix {output_prefix}")
     s2.command(f"bgzip {output_prefix}.{len(step1_output_paths)}_json_files.bed")
     s2.command(f"tabix {output_prefix}.{len(step1_output_paths)}_json_files.bed.gz")

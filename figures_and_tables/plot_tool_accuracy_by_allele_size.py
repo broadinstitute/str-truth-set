@@ -116,7 +116,7 @@ NO_DIFFERENCE_LABEL = "Same"
 # title matches the selected tool). Only tools listed here are renamed; others keep their raw name in the title.
 TITLE_TOOL_LABELS = {
     "IlluminaEHv5": "Illumina/EHv5 (streaming)",
-    "EHv5-bw2-optimized": "bw2/EHv5 (optimized-streaming)",
+    "EHv5-bw2-optimized": "bw2/EHv7 (optimized-streaming)",
     "TRGTv5": "TRGT v5",
     "TRGTv6": "TRGT v6 (6.0.0-rc2)",
     "EnsembleTR-EH+HipSTR": "EnsembleTR (EH+HipSTR)",
