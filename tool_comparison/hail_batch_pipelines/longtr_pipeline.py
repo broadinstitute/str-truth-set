@@ -136,7 +136,8 @@ def main():
 
 
 def create_longtr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_bed_paths, output_dir, output_prefix,
-                        reference_fasta_fai=None, male_or_female="female", min_mean_qual=None, catalog_step=None, genotyping_timeout_seconds=None):
+                        reference_fasta_fai=None, male_or_female="female", min_mean_qual=None, catalog_step=None, cpu=1, memory="standard", genotyping_timeout_seconds=None):
+    # cpu / memory: Hail Batch VM sizing for the genotyping step. LongTR is single-threaded, so more cores only add memory.
     # genotyping_timeout_seconds: time limit of each genotyping job. step_pipeline refuses to submit a Hail Batch
     # pipeline with a step that has no timeout, so Hail Batch callers must pass it, and must also call .timeout(..)
     # on the returned combine step.
@@ -153,7 +154,8 @@ def create_longtr_steps(bp, *, reference_fasta, input_bam, input_bai, regions_be
                          arg_suffix=f"run-longtr-step",
                          step_number=1,
                          image=DOCKER_IMAGE,
-                         cpu=1,
+                         cpu=cpu,
+                         memory=memory,
                          localize_by=Localize.COPY,
                          timeout=genotyping_timeout_seconds,
                          storage=f"{int(input_bam_file_stats.size/10**9) + 25}Gi")

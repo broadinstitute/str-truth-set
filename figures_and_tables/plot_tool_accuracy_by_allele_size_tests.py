@@ -7,7 +7,8 @@ import pandas as pd
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from plot_tool_accuracy_by_allele_size import (
-    HET_REF_LABEL, HOM_REF_LABEL, NO_CALL_LABEL, NO_DIFFERENCE_LABEL, define_hue_column)
+    HET_REF_LABEL, HOM_REF_GENOTYPE, HOM_REF_LABEL, NO_CALL_LABEL, NO_DIFFERENCE_LABEL, WITHIN_TOLERANCE_LABEL,
+    bin_num_repeats_in_reference, define_hue_column, hue_sorter, select_genotype_subset)
 
 TOOL = "TRGTv6"
 
@@ -57,6 +58,38 @@ class DefineHueColumnTests(unittest.TestCase):
         # without an exact tool allele length, a truth allele with the reference repeat count isn't a variant here
         self.assertEqual(self.labels(make_allele(40, 2, 41, 20, True, False, float("nan"))), [NO_DIFFERENCE_LABEL])
         self.assertEqual(self.labels(make_allele(40, 2, 44, 20, True, False, float("nan"))), [HET_REF_LABEL])
+
+    def test_exact_calls_are_separate_from_calls_within_1_repeat(self):
+        # 20-repeat reference, 24-repeat truth allele, and tool alleles 0, 1 and 2 repeats away from it
+        self.assertEqual(self.labels(*[make_allele(40, 2, 48, n, False, False, 2*(n - 24)) for n in (24, 23, 25, 22, 26)]),
+                         [NO_DIFFERENCE_LABEL, WITHIN_TOLERANCE_LABEL, WITHIN_TOLERANCE_LABEL, "-2", "2"])
+
+    def test_tolerance_is_wider_for_long_alleles(self):
+        self.assertEqual(self.labels(make_allele(40, 2, 400, 202, False, False, 4)), [WITHIN_TOLERANCE_LABEL])
+
+    def test_reference_call_1_repeat_from_the_truth_is_not_within_tolerance(self):
+        self.assertEqual(self.labels(make_allele(40, 2, 42, 20, True, True, -2)), [HOM_REF_LABEL])
+
+    def test_calls_at_hom_ref_loci(self):
+        self.assertEqual(self.labels(*[make_allele(40, 2, 40, n, n == 20, False, 2*(n - 20)) for n in (20, 21, 17)]),
+                         [NO_DIFFERENCE_LABEL, WITHIN_TOLERANCE_LABEL, "-3 to -4"])
+
+    def test_green_bins_are_next_to_each_other(self):
+        labels = ["2", WITHIN_TOLERANCE_LABEL, "-2", NO_DIFFERENCE_LABEL, NO_CALL_LABEL]
+        self.assertEqual(sorted(labels, key=hue_sorter),
+                         [NO_CALL_LABEL, "-2", NO_DIFFERENCE_LABEL, WITHIN_TOLERANCE_LABEL, "2"])
+
+
+class HomRefGenotypeTests(unittest.TestCase):
+
+    def test_select_genotype_subset(self):
+        df = pd.DataFrame({"SummaryString": ["RU2:AC:HOM:5/5", "RU2:AC:HEMI:5/5", "RU2:AC:HOM:6/6"],
+                           "IsHomRef: Truth": [True, True, False]})
+        self.assertEqual(list(select_genotype_subset(df, HOM_REF_GENOTYPE).index), [0, 1])
+
+    def test_bin_num_repeats_in_reference(self):
+        self.assertEqual([bin_num_repeats_in_reference(n) for n in (0, 1, 2, 3, 50, 51, 400)],
+                         ["1 to 2", "1 to 2", "1 to 2", "3 to 4", "49 to 50", "51 or more", "51 or more"])
 
 
 if __name__ == "__main__":

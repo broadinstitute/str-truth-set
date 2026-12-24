@@ -95,6 +95,31 @@ class TestNormalizeV2GenotypeFormat(unittest.TestCase):
             self.assertFalse(df["RepeatPurity: Allele 1"].isna().any())
             self.assertFalse(df["RepeatPurity: Allele 2"].isna().any())
 
+    def test_hom_ref_loci(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            genotype_tsv = os.path.join(tmp_dir, "SAMPLE1.tandem_repeat_genotypes.tsv")
+            _build_genotype_tsv(genotype_tsv)
+            df = pd.read_table(genotype_tsv)
+            hom_ref = df[df["LocusId"].str.endswith("-homref")]
+            pd.concat([
+                df,
+                # a haploid locus that matches the reference
+                hom_ref.assign(LocusId="chr1-100-112-CAG-hemiref", Zygosity="HEMI"),
+                # the reference repeat count, but 1bp longer than the reference
+                hom_ref.assign(LocusId="chr1-100-112-CAG-partial", RepeatSizeLongAlleleBp=13),
+                hom_ref.assign(LocusId="chr1-100-112-CAG-nocall", NumRepeatsShortAllele=None, NumRepeatsLongAllele=None),
+            ]).to_csv(genotype_tsv, sep="\t", index=False)
+
+            subprocess.run(
+                ["python3", SCRIPT_PATH, "--hom-ref-loci", "--output-dir", tmp_dir, genotype_tsv],
+                check=True, capture_output=True, text=True)
+
+            df = pd.read_table(os.path.join(tmp_dir, "SAMPLE1.tandem_repeat_genotypes.for_comparison.tsv"))
+            df = df.set_index(df["LocusId"].str.rsplit("-", n=1).str[-1])
+            self.assertEqual(df["HET_or_HOM_or_HEMI_or_MULTI"].to_dict(), {"homref": "HOM", "hemiref": "HEMI"})
+            self.assertTrue(df["IsHomRef"].all())
+            self.assertTrue((df["DiffFromRefRepeats: Allele 1"] == 0).all() and (df["DiffFromRefRepeats: Allele 2"] == 0).all())
+
 
 if __name__ == "__main__":
     unittest.main()

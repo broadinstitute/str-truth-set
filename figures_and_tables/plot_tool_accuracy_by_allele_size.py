@@ -14,6 +14,7 @@ plt.rcParams.update({
 })
 
 GREEN_COLOR = "#50AA44"
+LIGHT_GREEN_COLOR = "#B5DDAE"
 
 # ExpansionHunter v5 variants, which carry a per-allele "Q: Allele: {tool}" quality column (other tools use "Q: {tool}").
 EH_TOOLS = ("IlluminaEHv5", "ExpansionHunter", "EHv5-bw2-optimized")
@@ -111,6 +112,10 @@ HOM_REF_LABEL = "Called Hom Ref"
 HET_REF_LABEL = "Called Het Ref"
 WRONG_DIRECTION_LABEL = "Wrong Direction"
 NO_DIFFERENCE_LABEL = "Same"
+WITHIN_TOLERANCE_LABEL = "Within ±1"  # not exact, but close enough to count as right in the ±1 repeat score
+
+# The genotype subset (and filename token) of the loci where the sample matches the reference.
+HOM_REF_GENOTYPE = "HOMREF"
 
 # Display labels for the plot title (mirror the viewer's TOOL_LABELS in docs/tool_comparison_viewer.html so the
 # title matches the selected tool). Only tools listed here are renamed; others keep their raw name in the title.
@@ -132,6 +137,8 @@ SEQUENCING_DATA_TYPE_LABELS = {
     "element": "Element",
     "illumina_rnaseq": "Illumina RNA-seq",
     "pacbio": "PacBio HiFi",
+    "pacbio_sprq": "PacBio (SPRQ)",
+    "pacbio_sprq_nx": "PacBio (SPRQ-Nx)",
     "ONT": "ONT",
     "pacbio_isoseq": "PacBio Iso-Seq",
     "ultima": "Ultima",
@@ -157,9 +164,13 @@ def select_genotype_subset(df, genotype_subset):
     """Returns the rows in genotype_subset ("all", "HET" or "HOM"), read from the truth genotype in SummaryString.
 
     "HET" covers both heterozygous kinds: ref/alt (HET) and alt/alt with two different alt alleles (MULTI).
+    HOM_REF_GENOTYPE selects the loci where the sample matches the reference. They're only in the tables of
+    run_genotyping_tools.py --hom-ref-loci runs, since the other tables contain only variant loci.
     """
     if genotype_subset == "all":
         return df
+    if genotype_subset == HOM_REF_GENOTYPE:
+        return df[df["IsHomRef: Truth"]]
     if genotype_subset == "HET":
         return df[df["SummaryString"].str.contains(":HET|:MULTI")]
     if genotype_subset == "HOM":
@@ -173,6 +184,14 @@ def hipstr_skips_motif_bin(min_motif_size, max_motif_size):
     Both bounds None means the unstratified all_motifs bin (not "no lower limit"), which includes HipSTR's 2-9bp calls.
     """
     return min_motif_size is not None and min_motif_size > 9 and (max_motif_size is None or max_motif_size > 9)
+
+def bin_num_repeats_in_reference(num_repeats):
+    """Converts a locus's number of repeats in the reference to its x bin in the HOM_REF_GENOTYPE plots."""
+    if num_repeats > 50:
+        return "51 or more"
+    start = 2 * (max(int(num_repeats) - 1, 0) // 2) + 1
+    return f"{start} to {start + 1}"
+
 
 def bin_num_repeats_wrapper(bin_size=1):
     """Create a function that converts the integer number of STR repeats to a histogram bin"""
@@ -217,8 +236,10 @@ def bin_repeats_vs_truth_wrapper(tool):
         num_repeats = int(row[f"NumRepeats: Allele: {tool}"])
         sign = "-" if num_repeats_diff < -1 else ""
         num_repeats_diff = abs(num_repeats_diff)
-        if (num_repeats_diff <= 1) or (num_repeats > 120 and num_repeats_diff <= 2) or (num_repeats > 240 and num_repeats_diff <= 3) or (num_repeats > 360 and num_repeats_diff <= 4):
+        if num_repeats_diff == 0:
             return NO_DIFFERENCE_LABEL
+        elif (num_repeats_diff <= 1) or (num_repeats > 120 and num_repeats_diff <= 2) or (num_repeats > 240 and num_repeats_diff <= 3) or (num_repeats > 360 and num_repeats_diff <= 4):
+            return WITHIN_TOLERANCE_LABEL
         elif num_repeats_diff == 2:
             return f"{sign}{int(num_repeats_diff)}"
         elif 3 <= num_repeats_diff <= 4:
@@ -308,6 +329,7 @@ def plot_accuracy_by_allele_size(
     df,
     args,
     x_column,
+    x_label,
     hue_column,
     hue_order=None,
     tool_name=None,
@@ -323,7 +345,7 @@ def plot_accuracy_by_allele_size(
     for i, ax in enumerate(axes):
         ax.xaxis.labelpad = ax.yaxis.labelpad = 15
 
-        ax.set_xlabel("True Allele Size Minus Number of Repeats in Reference Genome", fontsize=14)
+        ax.set_xlabel(x_label, fontsize=14)
         if i == 0:
             ax.spines.right.set_visible(False)
             ax.spines.top.set_visible(False)
@@ -375,6 +397,8 @@ def hue_sorter(value):
         return -500
     elif value == NO_DIFFERENCE_LABEL:
         return 0
+    elif value == WITHIN_TOLERANCE_LABEL:
+        return 1
     else:
         return int(float(value.split(" ")[0]))
 
@@ -475,6 +499,9 @@ def generate_all_plots(df, args, plot_counter=0):
                                 elif genotype_subset == "HOM":
                                     filter_description.append(f"HOM")
                                     output_image_filename += ".HOM"
+                                elif genotype_subset == HOM_REF_GENOTYPE:
+                                    filter_description.append("homozygous reference")
+                                    output_image_filename += f".{HOM_REF_GENOTYPE}"
                                 else:
                                     raise ValueError(f"Unexpected genotype_subset value: {genotype_subset}")
 
@@ -528,15 +555,30 @@ def generate_all_plots(df, args, plot_counter=0):
                                     plot_empty_image(figure_title_line1 + "\n\n" + figure_title_line2, message, args.width, args.height)
                                 else:
                                     print(f"Generating plot #{plot_counter}")
-                                    # the green bin: NO_DIFFERENCE_LABEL counts alleles within 1 repeat of the truth
-                                    # (within 2 to 4 repeats for alleles over 120 repeats, see bin_repeats_vs_truth),
-                                    # except reference calls paired with a non-reference true allele, which define_hue_column labels Called
-                                    # Het Ref / Called Hom Ref instead
-                                    num_alleles_within_1_repeat = sum(df_plot[f"DiffRepeats: Allele: {tool} - Truth (bin)"] == NO_DIFFERENCE_LABEL)
-                                    hue_values = set(df_plot.loc[:, f"DiffRepeats: Allele: {tool} - Truth (bin)"])
+                                    # the two green bins: NO_DIFFERENCE_LABEL counts alleles with exactly the true
+                                    # repeat count, and WITHIN_TOLERANCE_LABEL those within 1 repeat of it (within 2
+                                    # to 4 repeats for alleles over 120 repeats, see bin_repeats_vs_truth). Reference
+                                    # calls paired with a non-reference true allele are in neither, since
+                                    # define_hue_column labels them Called Het Ref / Called Hom Ref instead
+                                    hue_column = f"DiffRepeats: Allele: {tool} - Truth (bin)"
+                                    num_exact = sum(df_plot[hue_column] == NO_DIFFERENCE_LABEL)
+                                    num_alleles_within_1_repeat = num_exact + sum(df_plot[hue_column] == WITHIN_TOLERANCE_LABEL)
+                                    hue_values = set(df_plot[hue_column])
 
-                                    figure_title_line1 += f"{TITLE_TOOL_LABELS.get(tool, tool)} got {num_alleles_within_1_repeat:,d} out of {len(df_plot):,d} alleles ({100*num_alleles_within_1_repeat/len(df_plot):0.1f}%) within ±1 repeat of the truth in {coverage_label}"
+                                    figure_title_line1 += (
+                                        f"{TITLE_TOOL_LABELS.get(tool, tool)} got {num_exact:,d} out of {len(df_plot):,d} alleles "
+                                        f"({100*num_exact/len(df_plot):0.1f}%) exactly right and {num_alleles_within_1_repeat:,d} "
+                                        f"({100*num_alleles_within_1_repeat/len(df_plot):0.1f}%) within ±1 repeat of the truth in {coverage_label}")
                                     figure_title_line2 += f"Showing results for {n_locus_ids:,d} loci (" + ", ".join(filter_description) + ")"
+                                    if genotype_subset == HOM_REF_GENOTYPE:
+                                        # per locus, since a false HET call gets one of its two alleles right
+                                        df_called = df_plot[df_plot[hue_column] != NO_CALL_LABEL]
+                                        num_called_loci = df_called["LocusId"].nunique()
+                                        num_false_calls = df_called.loc[df_called[hue_column] != NO_DIFFERENCE_LABEL, "LocusId"].nunique()
+                                        if num_called_loci > 0:
+                                            figure_title_line2 += (
+                                                f". False calls: {num_false_calls:,d} out of {num_called_loci:,d} called loci "
+                                                f"({100*num_false_calls/num_called_loci:0.2f}%)")
 
                                     print(figure_title_line1)
                                     print(figure_title_line2)
@@ -560,6 +602,8 @@ def generate_all_plots(df, args, plot_counter=0):
                                         palette += list(sns.color_palette("Blues_r", n_colors=n_blue_colors))
                                     if NO_DIFFERENCE_LABEL in hue_values:
                                         palette += [GREEN_COLOR]
+                                    if WITHIN_TOLERANCE_LABEL in hue_values:
+                                        palette += [LIGHT_GREEN_COLOR]
                                     n_orange_colors = len(hue_values) - len(palette)
                                     if n_orange_colors > 0:
                                         palette += list(sns.color_palette("Oranges_r", n_colors=n_orange_colors)[::-1])
@@ -567,8 +611,12 @@ def generate_all_plots(df, args, plot_counter=0):
                                     plot_accuracy_by_allele_size(
                                         df_plot,
                                         args,
-                                        x_column="DiffFromRefRepeats: Allele: Truth (bin)",
-                                        hue_column=f"DiffRepeats: Allele: {tool} - Truth (bin)",
+                                        # every true allele at a hom-ref locus is 0 repeats from the reference
+                                        x_column="NumRepeatsInReference (bin)" if genotype_subset == HOM_REF_GENOTYPE
+                                            else "DiffFromRefRepeats: Allele: Truth (bin)",
+                                        x_label="Number of Repeats in Reference Genome" if genotype_subset == HOM_REF_GENOTYPE
+                                            else "True Allele Size Minus Number of Repeats in Reference Genome",
+                                        hue_column=hue_column,
                                         hue_order=sorted(hue_values, key=hue_sorter),
                                         tool_name=tool,
                                         palette=palette,
@@ -649,7 +697,8 @@ def main():
                    "filename tokens the v2 tool comparison viewer doesn't use)")
     g.add_argument("--only-pure-repeats", action="store_true",
                    help="Plot only loci that are pure repeats (IsPureRepeat == True)")
-    g.add_argument("--genotype", choices=["all", "HET", "HOM"], help="Plot only this genotype")
+    g.add_argument("--genotype", choices=["all", "HET", "HOM", HOM_REF_GENOTYPE], help="Plot only this genotype. "
+                   f"{HOM_REF_GENOTYPE} plots the loci where the sample matches the reference, by reference allele size.")
     g2 = g.add_mutually_exclusive_group()
     g2.add_argument("--show-no-call-loci", action="store_true", help="Show loci with no call")
     g2.add_argument("--hide-no-call-loci", action="store_true", help="Hide loci with no call")
@@ -704,7 +753,12 @@ def main():
     for tool in tools_to_process:
         define_hue_column(df, tool)
 
-    df = df.sort_values("DiffFromRefRepeats: Allele: Truth")
+    # the plots order their x bins by first appearance
+    if args.genotype == HOM_REF_GENOTYPE:
+        df["NumRepeatsInReference (bin)"] = df["NumRepeatsInReference"].apply(bin_num_repeats_in_reference)
+        df = df.sort_values("NumRepeatsInReference")
+    else:
+        df = df.sort_values("DiffFromRefRepeats: Allele: Truth")
 
     print(f"Generating {str(args.n) + ' ' if args.n else ''}plots",
           f"starting with plot #{args.start_with_plot_i}" if args.start_with_plot_i else "")

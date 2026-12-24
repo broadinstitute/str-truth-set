@@ -44,6 +44,8 @@ def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("-n", help="Process only the 1st N rows of the truth set TSV. Useful for testing.", type=int)
     p.add_argument("--output-dir", default="./tool_comparison/results/", help="Output directory")
+    p.add_argument("--hom-ref-loci", action="store_true", help="Keep only the loci where both alleles match the "
+                   "reference, instead of only the variant loci. Requires a tandem_repeat_genotypes tsv.")
     p.add_argument("truth_set_variants_tsv", help="Path of the truth set variants tsv")
     p.add_argument("negative_loci_tsv", nargs="?", help="Path of negative loci tsv")
 
@@ -59,15 +61,16 @@ def parse_args():
     return args
 
 
-def normalize_v2_genotype_format(df):
+def normalize_v2_genotype_format(df, hom_ref_loci=False):
     """Convert a tandem_repeat_genotypes tsv (from str_analysis.filter_vcf_to_tandem_repeats genotype) in place so its
     columns match the truth set variants schema expected by the rest of this script.
 
     The genotype tsv is a per-locus diploid genotype table with 0-based Start0Based / End coordinates, a Zygosity
     column (HOM/HET/HEMI), and per-allele repeat purity in RepeatPurityShortAllele / RepeatPurityLongAllele. This
     renames those to the truth set column names, derives the HET/HOM/HEMI/MULTI classification relative to the
-    reference allele, and keeps only variant (non-reference) loci. The short allele (NumRepeatsShortAllele) becomes
-    Allele 1 and the long allele becomes Allele 2, matching the allele ordering used by add_extra_columns().
+    reference allele, and keeps only variant (non-reference) loci, or only hom-ref loci if hom_ref_loci is True. The
+    short allele (NumRepeatsShortAllele) becomes Allele 1 and the long allele becomes Allele 2, matching the allele
+    ordering used by add_extra_columns().
     """
     df.rename(columns={
         "End": "End1Based",
@@ -82,15 +85,21 @@ def normalize_v2_genotype_format(df):
     # classification below as MULTI and enter the benchmark as variant truth loci with NaN allele sizes
     df.dropna(subset=["NumRepeatsShortAllele", "NumRepeatsLongAllele", "NumRepeatsInReference"], inplace=True)
 
-    # keep only variant loci: drop loci where both alleles equal the reference repeat count (hom-ref / non-variant)
-    df.drop(df.index[
-        (df["NumRepeatsShortAllele"] == df["NumRepeatsInReference"]) &
-        (df["NumRepeatsLongAllele"] == df["NumRepeatsInReference"])
-    ], inplace=True)
+    has_reference_repeat_counts = ((df["NumRepeatsShortAllele"] == df["NumRepeatsInReference"]) &
+                                   (df["NumRepeatsLongAllele"] == df["NumRepeatsInReference"]))
+    if hom_ref_loci:
+        # an allele can have the reference repeat count but differ from it by a partial repeat, so check the size too
+        locus_size = df["End1Based"] - df["Start0Based"]
+        df.drop(df.index[~(has_reference_repeat_counts &
+                           (df["RepeatSizeShortAllele (bp)"] == locus_size) &
+                           (df["RepeatSizeLongAllele (bp)"] == locus_size))], inplace=True)
+    else:
+        # keep only variant loci: drop loci where both alleles equal the reference repeat count (hom-ref / non-variant)
+        df.drop(df.index[has_reference_repeat_counts], inplace=True)
 
     # classify each variant relative to the reference allele, matching the truth set's HET/HOM/HEMI/MULTI semantics:
     #   HEMI  - only one allele present (e.g. chrX/chrY in a male sample)
-    #   HOM   - both alleles are the same non-reference allele
+    #   HOM   - both alleles are the same non-reference allele (or the reference allele, if hom_ref_loci is True)
     #   HET   - one allele equals the reference (ref/alt)
     #   MULTI - both alleles differ from the reference and from each other (two alt alleles)
     classification = [
@@ -155,9 +164,9 @@ def add_extra_columns(df):
     ) & (
         df["LocusSize (bp)"] == df["RepeatSize (bp): Allele 1"]
     )
-    error_count = sum(df["IsHomRef"] & (df[HET_or_HOM_or_MULTI_COLUMN] != "HOM"))
+    error_count = sum(df["IsHomRef"] & ~df[HET_or_HOM_or_MULTI_COLUMN].isin(["HOM", "HEMI"]))
     if error_count:
-        raise ValueError(f"{error_count} rows have IsHomRef == True, but HET_or_HOM_or_MULTI != HOM")
+        raise ValueError(f"{error_count} rows have IsHomRef == True, but HET_or_HOM_or_MULTI isn't HOM or HEMI")
 
 
 def main():
@@ -172,7 +181,9 @@ def main():
     # the tandem_repeat_genotypes tsv (from filter_vcf_to_tandem_repeats genotype) needs its columns renamed/derived
     # to match the truth set variants schema before the rest of this function can process it
     if "Zygosity" in truth_set_variants_df.columns and "RepeatPurityShortAllele" in truth_set_variants_df.columns:
-        normalize_v2_genotype_format(truth_set_variants_df)
+        normalize_v2_genotype_format(truth_set_variants_df, hom_ref_loci=args.hom_ref_loci)
+    elif args.hom_ref_loci:
+        raise ValueError(f"--hom-ref-loci requires a tandem_repeat_genotypes tsv, not {args.truth_set_variants_tsv}")
 
     IS_TRUTH_SET_V2_FORMAT = "HET_or_HOM_or_MULTI" not in truth_set_variants_df.columns and "HET_or_HOM_or_HEMI_or_MULTI" in truth_set_variants_df.columns
     if IS_TRUTH_SET_V2_FORMAT:
