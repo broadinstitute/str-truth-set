@@ -7,9 +7,9 @@ from step_pipeline import pipeline, Backend, Localize
 # build_docker_images.yml): htslib/samtools/bcftools + bw2/EnsembleTR (fork of gymrek-lab/EnsembleTR with a fix
 # for a crash on hemizygous male chrX/chrY genotype calls, see docker_with_ensembletr/Dockerfile) + str_analysis
 # (for the convert_expansion_hunter_json_to_vcf / convert_ensembletr_vcf_to_expansion_hunter_json /
-# combine_str_json_to_tsv steps below). Pinned by @sha256 digest (from docker_with_ensembletr/sha256_dockerhub.txt)
-# like the sibling pipelines.
-DOCKER_IMAGE = "weisburd/str-analysis-with-ensembletr@sha256:390a0f3952422060b18fa23165ac28396fbf3a9ca5ccdabcc7258a6a2cce26e5"
+# combine_str_json_to_tsv steps below). This is that image with EnsembleTR replaced by bw2/EnsembleTR a1b3fe9, whose
+# output is deterministic (built by docker/ensembletr).
+DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-ensembletr@sha256:bedf39e2786e98ab512e4c650ec954f988a73450ff37f254905c1c38b004a2c8"
 
 REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 REFERENCE_FASTA_FAI_PATH = "gs://str-truth-set/hg38/ref/hg38.fa.fai"

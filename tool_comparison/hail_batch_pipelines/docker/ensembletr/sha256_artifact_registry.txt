@@ -1,0 +1,1 @@
+us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-ensembletr@sha256:bedf39e2786e98ab512e4c650ec954f988a73450ff37f254905c1c38b004a2c8
