@@ -117,8 +117,8 @@ WITHIN_TOLERANCE_LABEL = "Within ±1"  # not exact, but close enough to count as
 # The genotype subset (and filename token) of the loci where the sample matches the reference.
 HOM_REF_GENOTYPE = "HOMREF"
 
-# Display labels for the plot title (mirror the viewer's TOOL_LABELS in docs/tool_comparison_viewer.html so the
-# title matches the selected tool). Only tools listed here are renamed; others keep their raw name in the title.
+# Display labels for the plot title and legend (mirror the viewer's TOOL_LABELS in docs/tool_comparison_viewer.html so
+# they match the selected tool). Only tools listed here are renamed; others keep their raw name.
 TITLE_TOOL_LABELS = {
     "IlluminaEHv5": "Illumina/EHv5 (streaming)",
     "EHv5-bw2-optimized": "bw2/EHv7 (optimized-streaming)",
@@ -618,7 +618,7 @@ def generate_all_plots(df, args, plot_counter=0):
                                             else "True Allele Size Minus Number of Repeats in Reference Genome",
                                         hue_column=hue_column,
                                         hue_order=sorted(hue_values, key=hue_sorter),
-                                        tool_name=tool,
+                                        tool_name=TITLE_TOOL_LABELS.get(tool, tool),
                                         palette=palette,
                                         figure_title=figure_title_line1 + "\n\n" + figure_title_line2 if args.show_title else None
                                     )

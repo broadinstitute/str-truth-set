@@ -262,7 +262,7 @@ def generate_all_plots(df, args):
                         palette=palette,
                         axis_label=metric["axis_label"],
                         legend_title=metric["legend_title"],
-                        tool_name=args.tool,
+                        tool_name=TITLE_TOOL_LABELS.get(args.tool, args.tool),
                         figure_title=figure_title_line1 + "\n\n" + figure_title_line2 if args.show_title else None)
 
                 output_path = os.path.join(args.output_dir, f"{output_image_filename}.{args.image_type}")
