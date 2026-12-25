@@ -1,5 +1,5 @@
 EH_REPO ?= $(HOME)/code/ExpansionHunter
-EH_COMMIT = cc07c93d41eb2fdb3ab99273a086a7b24bf78a58
+EH_COMMIT = 45421e323b3b9616f2d9720709090981ecfb6b14
 
 ARTIFACT_REGISTRY_BASE = us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-expansion-hunter-v7
 ARTIFACT_REGISTRY_TAG = ${ARTIFACT_REGISTRY_BASE}:$(shell echo $(EH_COMMIT) | cut -c1-7)

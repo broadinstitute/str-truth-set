@@ -42,10 +42,10 @@ def _get_catalog_size_and_modification_time(catalog_path):
     catalog_stats = hfs.stat(catalog_path)
     return catalog_stats.size, catalog_stats.modification_time
 
-# ExpansionHunter v7 (the Rust rewrite, bw2/ExpansionHunter cc07c93), built by docker/expansion_hunter_v7 on top of
-# the previous image (C++ bw2/ExpansionHunter c1013dc with libcurl 8.14.1), whose str-analysis, samtools and
-# IlluminaExpansionHunter it keeps
-DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-expansion-hunter-v7@sha256:850178ee7b4216904fbc219fadc7045ad58da41dc782ba828f067e2d53bf7b83"
+# ExpansionHunter v7 (the Rust rewrite, bw2/ExpansionHunter 45421e3, whose --min-locus-coverage default is 4), built
+# by docker/expansion_hunter_v7 on top of the previous image (C++ bw2/ExpansionHunter c1013dc with libcurl 8.14.1),
+# whose str-analysis, samtools and IlluminaExpansionHunter it keeps
+DOCKER_IMAGE = "us-central1-docker.pkg.dev/cmg-analysis/docker-repo/str-analysis-with-expansion-hunter-v7@sha256:d52c19db319b1715e1d12bd6dcde83bbb04e64b62b71646ff1188433dc7740f7"
 
 # optimized-streaming genotypes per-locus single-threaded, but htslib decompresses the
 # CRAM across up to 12 threads (HtsLowMemStreamingSampleAnalysis.cpp), so for an UNSHARDED run
