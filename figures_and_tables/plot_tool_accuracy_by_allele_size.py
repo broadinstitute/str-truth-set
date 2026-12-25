@@ -136,7 +136,7 @@ SEQUENCING_DATA_TYPE_LABELS = {
     "illumina_exome": "Illumina Exome",
     "element": "Element",
     "illumina_rnaseq": "Illumina RNA-seq",
-    "pacbio": "PacBio HiFi",
+    "pacbio": "PacBio (Sequel II)",
     "pacbio_sprq": "PacBio (SPRQ)",
     "pacbio_sprq_nx": "PacBio (SPRQ-Nx)",
     "ONT": "ONT",

@@ -287,7 +287,7 @@ def main():
     g.add_argument("--metric", choices=sorted(METRICS), help="Plot only this metric. All of them are plotted by default.")
     g.add_argument("--coverage", required=True, help="Coverage label of the input table (example: \"30x\")")
     p.add_argument("--sequencing-data-type", choices=sorted(SEQUENCING_DATA_TYPE_LABELS),
-                   help="Sequencing data type, used to label the plot title (example: \"pacbio\" -> \"PacBio HiFi\").")
+                   help="Sequencing data type, used to label the plot title (example: \"pacbio\" -> \"PacBio (Sequel II)\").")
     g.add_argument("--min-motif-size", type=int, help="Min motif size. Without --min/--max-motif-size the script "
                    "generates the unstratified all_motifs plot (so it needs no --all-motifs-only flag).")
     g.add_argument("--max-motif-size", type=int, help="Max motif size")
